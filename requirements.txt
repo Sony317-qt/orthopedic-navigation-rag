@@ -1,0 +1,9 @@
+langchain==0.2.0
+langchain-openai==0.1.7
+langsmith==0.1.50
+faiss-cpu==1.8.0
+python-dotenv==1.0.0
+typer==0.12.3
+pydantic==2.7.1
+prompt-toolkit>=3.0.0
+redis>=5.0.0
