@@ -227,3 +227,37 @@ def get_hto_surgery_overview() -> str:
    - TP_marker（胫骨近端定位阵列）
    - TD_marker（踝关节定位阵列）
    - C 臂 X 光机"""
+
+
+@tool
+def web_search(query: str) -> str:
+    """
+    联网搜索实时信息，用于补充知识库之外的最新骨科资讯、文献、临床指南等。
+    当用户问及最新进展、2025/2026 趋势、实时数据时使用。
+
+    Args:
+        query: 搜索查询语句
+    """
+    import urllib.parse, urllib.request, re
+    try:
+        encoded = urllib.parse.quote(query)
+        url = f"https://html.duckduckgo.com/html/?q={encoded}"
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+        })
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+        snippets = re.findall(
+            r'<a[^>]*class="result__a"[^>]*>(.*?)</a>.*?<a[^>]*class="result__snippet"[^>]*>(.*?)</a>',
+            html, re.DOTALL
+        )
+        if not snippets:
+            return "未找到相关搜索结果"
+        results = []
+        for i, (title, snippet) in enumerate(snippets[:5]):
+            title_clean = re.sub(r'<[^>]+>', '', title).strip()
+            snippet_clean = re.sub(r'<[^>]+>', '', snippet).strip()
+            results.append(f"{i+1}. {title_clean}\n   {snippet_clean}")
+        return "\n\n".join(results)
+    except Exception as e:
+        return f"联网搜索失败: {e}"

@@ -19,6 +19,16 @@ from src.config import CACHE_CONFIG
 
 LOG_ENABLED = CACHE_CONFIG["log_enabled"]
 
+# 日志回调机制（供 TUI 等 UI 层捕获日志输出）
+_log_callbacks = []
+
+def set_log_callback(callback):
+    """注册日志回调函数"""
+    _log_callbacks.append(callback)
+
+def clear_log_callbacks():
+    """清除所有日志回调"""
+    _log_callbacks.clear()
 
 def log(level: str, module: str, msg: str):
     """统一日志输出"""
@@ -26,7 +36,10 @@ def log(level: str, module: str, msg: str):
         return
     icons = {"INFO": "ℹ️", "WARN": "⚠️", "ERROR": "❌", "RETRY": "🔄", "DEGRADE": "⬇️"}
     icon = icons.get(level, "📋")
-    print(f"  {icon} [{module}] {msg}")
+    text = f"  {icon} [{module}] {msg}"
+    print(text)
+    for cb in _log_callbacks:
+        cb(text)
 
 # ═══════════════════════════════════════════
 #  重试装饰器

@@ -22,12 +22,22 @@ from src.agent_orthopedic import (
     delete_session,
 )
 
+# 全局输入历史（支持上下键翻查）
+_input_history: list = []
+
+# 是否启用规划模式
+_planning_mode: bool = True  # 默认开启（自动判断是否需要规划）
+
 
 def get_input(prompt: str) -> str:
-    """获取用户输入（支持中文退格删除）"""
+    """获取用户输入（支持中文退格删除 + 上下键历史）"""
     try:
         from prompt_toolkit import prompt as pt_prompt
-        return pt_prompt(prompt)
+        from prompt_toolkit.history import InMemoryHistory
+        hist = InMemoryHistory()
+        for item in _input_history:
+            hist.append_string(item)
+        return pt_prompt(prompt, history=hist)
     except ImportError:
         return input(prompt)
 
@@ -70,6 +80,7 @@ def show_help():
   /token           - Token 使用统计详情
   /model [key]     - 查看/切换模型（/model list 查看所有）
   /prompt          - 查看当前系统提示词
+  /plan            - 切换规划模式（自动/强制/关闭）
   /feedback        - 查看反馈统计
   /feedback list   - 查看最近反馈记录
   /quit 或 /exit   - 退出程序
@@ -228,13 +239,16 @@ def main():
         try:
             prompt_text = f"👤 [会话#{current_session}] 你："
             user_input = get_input(prompt_text)
+            # 记录非空输入到历史（供上下键翻查）
+            if user_input.strip():
+                _input_history.append(user_input)
 
             # ── 退出 ──
             if user_input.lower() in ["quit", "exit", "退出", "/quit", "/exit"]:
                 # 退出前显示反馈统计
                 stats = FeedbackStore.get_stats()
                 if stats["total"] > 0:
-                    print(f"\n📊 本次会话共收到 {stats['total']} 条反馈，谢谢！")
+                    print(f"\n📊 本轮使用中共收到 {stats['total']} 条反馈，谢谢！")
                 print("👋 再见！")
                 break
 
@@ -386,6 +400,21 @@ def main():
                     print("无法读取提示词内容\n")
                 continue
 
+            # ── 规划模式切换 ──
+            if user_input.lower() == "/plan":
+                global _planning_mode
+                current_mode = _planning_mode
+                if current_mode is True:
+                    _planning_mode = "force"
+                    print("\n🔧 规划模式：强制开启 ✅ 所有问题都会经过 Plan→Execute→Verify 循环\n")
+                elif current_mode == "force":
+                    _planning_mode = False
+                    print("\n🔧 规划模式：关闭 ❌ 使用直接 ReAct 回答\n")
+                else:
+                    _planning_mode = True
+                    print("\n🔧 规划模式：自动 🔄 复杂问题走规划，简单问题直接回答\n")
+                continue
+
             # ── 反馈查看 ──
             if user_input.lower() == "/feedback":
                 stats = FeedbackStore.get_stats()
@@ -411,7 +440,17 @@ def main():
 
             # ── 正常对话 ──
             print("⏳ 正在思考...")
-            answer = agent.query(user_input, session_id=current_session)
+
+            # 根据规划模式选择查询路径
+            if _planning_mode == "force":
+                print("  🔧 规划模式：强制规划")
+                answer = agent.plan_and_query(user_input, session_id=current_session, force_planning=True)
+            elif _planning_mode is True:
+                # 自动模式：让规划器判断复杂度
+                answer = agent.plan_and_query(user_input, session_id=current_session, force_planning=False)
+            else:
+                # 关闭：直接 ReAct
+                answer = agent.query(user_input, session_id=current_session)
 
             print("\n" + "-" * 60)
             print("🤖 ", end="", flush=True)

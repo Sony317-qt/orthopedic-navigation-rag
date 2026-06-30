@@ -13,12 +13,15 @@ __all__ = [
     "list_sessions",
     "get_session_info",
     "delete_session",
+    # Planner
+    "PlanningAgent",
     # Tools
     "calculate_hka_angle",
     "calculate_force_line_intersection",
     "get_bone_fracture_info",
     "get_ndi_camera_setup_guide",
     "get_hto_surgery_overview",
+    "web_search",
     # RAG
     "OrthopedicRAG",
     "get_rag",
@@ -39,6 +42,14 @@ __all__ = [
     "list_available_models",
     "MODEL_PRESETS",
     "print_config",
+    # MCP
+    "MCPServer",
+    "run_mcp_server",
+    "MCPClient",
+    "MCPToolRegistry",
+    "MCPClientError",
+    "MCPConnectionError",
+    "MCPToolCallError",
 ]
 
 _import_map = {
@@ -49,12 +60,15 @@ _import_map = {
     "list_sessions": ".agent_orthopedic",
     "get_session_info": ".agent_orthopedic",
     "delete_session": ".agent_orthopedic",
+    # Planner
+    "PlanningAgent": ".planner_agent",
     # Tools
     "calculate_hka_angle": ".tools_orthopedic",
     "calculate_force_line_intersection": ".tools_orthopedic",
     "get_bone_fracture_info": ".tools_orthopedic",
     "get_ndi_camera_setup_guide": ".tools_orthopedic",
     "get_hto_surgery_overview": ".tools_orthopedic",
+    "web_search": ".tools_orthopedic",
     # RAG
     "OrthopedicRAG": ".rag_orthopedic",
     "get_rag": ".rag_orthopedic",
@@ -75,6 +89,14 @@ _import_map = {
     "list_available_models": ".config",
     "MODEL_PRESETS": ".config",
     "print_config": ".config",
+    # MCP
+    "MCPServer": ".mcp_server",
+    "run_mcp_server": ".mcp_server",
+    "MCPClient": ".mcp_client",
+    "MCPToolRegistry": ".mcp_client",
+    "MCPClientError": ".mcp_client",
+    "MCPConnectionError": ".mcp_client",
+    "MCPToolCallError": ".mcp_client",
 }
 
 

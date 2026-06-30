@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import os
 import json
-import pickle
+import pickle # 序列化和反序列化
 import time
 import hashlib
-from typing import List, Optional, Tuple, Dict, Any
+from typing import List, Optional, Tuple, Dict, Any # 类型提示
 
 from docs_loader import load_directory, DocumentChunk, QueryAnalyzer
 
@@ -74,8 +74,8 @@ def _check_hf_available() -> bool:
     try:
         # DNS + TCP 连接检测（比 HTTP HEAD 更稳定，不被反爬）
         import socket
-        host = mirror.split("://")[-1].split("/")[0]
-        socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+        host = mirror.split("://")[-1].split("/")[0]  # 提取主机名
+        socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)  # 检查 DNS 解析
         _HF_AVAILABLE = True
     except Exception as e:
         log("WARN", "embedding_model",
@@ -95,10 +95,10 @@ def _get_vector_db() -> Optional[object]:
         try:
             from langchain_huggingface import HuggingFaceEmbeddings
             from langchain_community.vectorstores import FAISS
-            emb = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
-            _vector_db = FAISS.load_local(
+            emb = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")  # 加载 HuggingFace 嵌入模型
+            _vector_db = FAISS.load_local( 
                 VECTOR_DB_PATH, emb, allow_dangerous_deserialization=True
-            )
+            )  # 加载本地向量数据库，加载已保存的FAISS向量索引
         except Exception:
             pass
     return _vector_db
@@ -118,8 +118,8 @@ def _build_vector_db(chunks: List[DocumentChunk]) -> bool:
         
         print("  正在构建向量索引...")
         
-        emb = [None]
-        err = [None]
+        emb = [None]  # 嵌入模型，用于向量索引构建
+        err = [None]  # 加载嵌入模型时的异常
         def _load():
             try:
                 emb[0] = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
@@ -127,9 +127,9 @@ def _build_vector_db(chunks: List[DocumentChunk]) -> bool:
                 err[0] = e
         
         import threading
-        t = threading.Thread(target=_load, daemon=True)
+        t = threading.Thread(target=_load, daemon=True)  # 启动线程加载嵌入模型，主程序退出时，这个线程自动结束，不会阻止程序退出
         t.start()
-        t.join(timeout=15)
+        t.join(timeout=15)  # 等待线程加载嵌入模型，超时15秒
         if t.is_alive():
             print("  ⚠ 嵌入模型加载超时，跳过向量索引")
             return False
@@ -229,7 +229,7 @@ def _rerank_with_cross_encoder(query: str, candidates: List[Tuple[DocumentChunk,
         # 构建 query-doc 对，限制文本长度加速推理
         texts = [c.text[:512] for c, _ in candidates]
         pairs = [[query, text] for text in texts]
-        scores = _reranker_model.predict(pairs, show_progress_bar=False)
+        scores = _reranker_model.predict(pairs, show_progress_bar=False) # 对每个 query-doc 对进行重排序
         
         # 将候选与 Cross-encoder 分数配对并排序
         # Cross-encoder 分数越高表示相关性越强
@@ -238,7 +238,11 @@ def _rerank_with_cross_encoder(query: str, candidates: List[Tuple[DocumentChunk,
         degradation.record_success("cross_encoder")
         return scored[:top_k]
     except Exception as e:
-        log("ERROR", "cross_encoder", f"重排序失败: {get_error_summary(e)}")
+        # ModuleNotFoundError（sentence_transformers 未安装）不打印错误，静默降级
+        if isinstance(e, ModuleNotFoundError) and "sentence_transformers" in str(e):
+            log("INFO", "cross_encoder", "sentence_transformers 未安装，跳过重排序（metadata 重排仍可用）")
+        else:
+            log("WARN", "cross_encoder", f"重排序不可用: {get_error_summary(e)}")
         _reranker_failed = True
         degradation.record_failure("cross_encoder")
         return None
@@ -412,7 +416,6 @@ def _apply_parent_document(chunks: List[Tuple[DocumentChunk, float]]) -> List[Tu
             seen.add(key)
             deduped.append((chunk, score))
     return deduped
-
 
 def _rerank_with_metadata(query_analysis: Dict[str, Any], candidates: List[Tuple[DocumentChunk, float]]) -> List[Tuple[DocumentChunk, float]]:
     """
@@ -649,6 +652,8 @@ class OrthopedicRAG:
         
         # Step 6: 格式化
         context = _format_results(reranked, top_k)
+        # 标记文档内容的开始（和 prompt 模板的 "{context}\n问题：{question}" 格式配合）
+        context = f"文档内容：\n{context}"
         sources_metadata = _build_sources_metadata(reranked, top_k)
         
         elapsed = time.time() - t0
@@ -660,48 +665,9 @@ class OrthopedicRAG:
         return {"context": context, "sources_metadata": sources_metadata}
     
     def search(self, query: str, top_k: int = FINAL_TOP_K) -> str:
-        if not self.chunks:
-            return ""
-        
-        # 查询缓存
-        cache_key = f"{query}_{top_k}"
-        cached = _query_cache.get(cache_key)
-        if cached:
-            return cached
-        
-        # Step 1: 分析查询
-        query_analysis = self.query_analyzer.analyze(query)
-        print(f"  查询分析: 关键词={query_analysis['keywords']}, 实体={query_analysis['entities']}, "
-              f"问题类型={query_analysis['question_type']}, 意图={query_analysis['intent']}, "
-              f"置信度={query_analysis['confidence']:.2f}")
-        
-        # Step 2: 混合检索
-        candidates = _hybrid_search(self.chunks, query, query_analysis, top_k=HYBRID_TOP_K)
-        if not candidates:
-            return ""
-        
-        # Step 3: ParentDocument
-        parent_candidates = _apply_parent_document(candidates)
-        
-        # Step 4: 基于metadata的重排序
-        reranked = _rerank_with_metadata(query_analysis, parent_candidates)
-        
-        # Step 5: Cross-encoder 精排
-        #   - 用 BERT 级模型对 (query, doc) 对逐一打分，替代粗排分数
-        #   - 分数更精准，但速度较慢（约 0.5 秒 / 对）
-        #   - 加载失败时返回 None，自动降级为 metadata 重排序结果
-        cross_result = _rerank_with_cross_encoder(query, reranked[:RERANK_TOP_K], top_k=RERANK_TOP_K)
-        if cross_result is not None:
-            print(f"  ✅ Cross-encoder 精排完成，最高分: {cross_result[0][1]:.4f}")
-            reranked = cross_result
-        
-        # Step 6: 取最终结果并格式化
-        result = _format_results(reranked, top_k)
-        
-        # 缓存结果
-        _query_cache.set(cache_key, result)
-        
-        return result
+        """简化版检索，只返回 context 文本"""
+        result = self.search_with_sources(query, top_k)
+        return result["context"]
     
     def search_with_analysis(self, query: str, top_k: int = FINAL_TOP_K) -> Dict[str, Any]:
         """返回包含检索分析信息的完整结果"""
@@ -717,7 +683,7 @@ class OrthopedicRAG:
         result = {
             "query": query,
             "analysis": query_analysis,
-            "context": _format_results(reranked, top_k),
+            "context": f"文档内容：\n{_format_results(reranked, top_k)}",
             "candidates": [
                 {
                     "section_path": c.section_path,

@@ -20,6 +20,8 @@ from langchain_core.messages import HumanMessage, AIMessage
 
 from src.config import CACHE_DIR
 
+from src.utils_orthopedic import log
+
 
 # ═══════════════════════════════════════════
 #  Redis 连接

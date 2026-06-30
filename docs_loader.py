@@ -18,6 +18,10 @@ LIST_ITEM = re.compile(r'^(\s*[-*•]|\s*\d+[.、])', re.MULTILINE)
 # 中英文句号、问号、感叹号
 SENTENCE_BOUNDARY = re.compile(r'([。！？.!?]\s*)')
 
+#PARAGRAPH_BOUNDARY 是为了按 空行 把文本拆成 段落
+# 列表项 是为了按 列表项 把文本拆成 列表项
+# 中英文句号、问号、感叹号 是为了按 句号、问号、感叹号 把文本拆成 句子
+
 # 技术领域关键词模式
 TECH_KEYWORDS_PATTERNS = [
     # 设备名称
@@ -67,7 +71,7 @@ class DocumentChunk:
         doc_type: str = "",
         parent_text: str = "",
     ):
-        self.text = text
+        self.text = text  # 文本内容
         self.source = source                  # 文件名
         self.heading_chain = heading_chain or []  # 标题层级链
         self.chunk_index = chunk_index
@@ -76,16 +80,16 @@ class DocumentChunk:
         self.parent_text = parent_text  # 父块全文（章节级）
         
         # 增强metadata字段
-        self.keywords: List[str] = []           # 提取的关键词
-        self.entities: Dict[str, List[str]] = {}  # 识别的实体 {'设备': [...], '部位': [...]}
-        self.semantic_tags: Set[str] = set()    # 语义标签
+        self.keywords: List[str] = []           # 提取的关键词 偏技术
+        self.entities: Dict[str, List[str]] = {}  # 识别的实体 {'设备': [...], '部位': [...]} 偏类型
+        self.semantic_tags: Set[str] = set()    # 语义标签  偏总结
         self.priority_score: float = 0.0        # 优先级分数
         self.question_types: Set[str] = set()   # 匹配的问题类型
         
         # 自动提取metadata
         self._extract_metadata()
     
-    @property
+    @property # 方法当属性使用，使用的时候不加（）
     def heading(self) -> str:
         """获取最具体的标题（最后一层）"""
         return self.heading_chain[-1] if self.heading_chain else ""
@@ -243,14 +247,13 @@ class DocumentChunk:
         
         return False
     
-    def __repr__(self):
+    def __repr__(self):  # 定义对象的可读字符串表示，方便打印
         return (f"DocumentChunk("
                 f"source={self.source}, "
                 f"path={self.section_path}, "
                 f"chars={self.char_count}, "
                 f"keywords={len(self.keywords)}, "
                 f"priority={self.priority_score:.2f})")
-
 
 # ── 通用工具 ─────────────────────────────────────────────────
 
@@ -315,12 +318,12 @@ def _merge_small_chunks(chunks: List[DocumentChunk], min_chars: int = 300) -> Li
     for chunk in chunks:
         if merged and chunk.char_count < min_chars:
             prev = merged[-1]
-            if prev.doc_type == chunk.doc_type:
+            if prev.doc_type == chunk.doc_type:  # 合并相同类型的片段
                 prev.text += "\n\n" + chunk.text
                 prev.char_count = len(prev.text)
-                if chunk.heading_chain and not prev.heading_chain:
+                if chunk.heading_chain and not prev.heading_chain:  # 合并标题
                     prev.heading_chain = chunk.heading_chain
-                if len(chunk.parent_text) > len(prev.parent_text):
+                if len(chunk.parent_text) > len(prev.parent_text):  # 合并父文本
                     prev.parent_text = chunk.parent_text
                 # 合并metadata
                 prev.keywords = list(set(prev.keywords + chunk.keywords))
@@ -332,7 +335,7 @@ def _merge_small_chunks(chunks: List[DocumentChunk], min_chars: int = 300) -> Li
                 continue
         merged.append(chunk)
     
-    if len(merged) >= 2 and merged[-1].char_count < min_chars:
+    if len(merged) >= 2 and merged[-1].char_count < min_chars:  # 合并最后一个片段
         last = merged.pop()
         prev = merged[-1]
         if prev.doc_type == last.doc_type:
@@ -749,15 +752,15 @@ def load_document(filepath: str, max_chars: int = 2000) -> List[DocumentChunk]:
     ext = os.path.splitext(filepath)[1].lower()
     
     loaders = {
-        ".md": load_md,
-        ".pdf": load_pdf,
-        ".pptx": load_pptx,
-        ".txt": load_txt,
+        ".md": load_md,        # Markdown → 按标题层级切分
+        ".pdf": load_pdf,      # PDF → 按段落和句子切分
+        ".pptx": load_pptx,    # PPTX → 按幻灯片切分
+        ".txt": load_txt,      # 纯文本 → 按段落切分
     }
     
     loader = loaders.get(ext)
     if loader:
-        return loader(filepath, max_chars)
+        return loader(filepath, max_chars)  # 调用对应的加载器
     else:
         filename = os.path.basename(filepath)
         return [DocumentChunk(
@@ -891,6 +894,22 @@ class QueryAnalyzer:
     
     def _detect_intent(self, query: str) -> str:
         """检测用户意图"""
+        # 记忆/个人信息类（从对话历史回答，不需要 RAG）
+        memory_keywords = [
+            '名字', '姓名', '称呼', '叫我', '我叫', '记住', '记得',
+            '忘记', '忘了', '前面', '刚才', '之前', '上一句',
+        ]
+        if any(p in query for p in memory_keywords):
+            return 'memory'
+        # 问候/闲聊类
+        chat_keywords = [
+            '你好', '您好', '嗨', 'hello', 'hi', '早上好',
+            '下午好', '晚上好', '谢谢', '感谢', '再见', '拜拜',
+            '你是谁', '你能做什么', '你会什么',
+        ]
+        if any(p in query for p in chat_keywords):
+            return 'chat'
+        # 原有意图
         if any(p in query for p in ['连接', '安装', '配置', '调试']):
             return 'setup'
         elif any(p in query for p in ['问题', '错误', '故障', '异常']):

@@ -1,0 +1,15 @@
+{
+  "servers": [
+    {
+      "name": "orthopedic-tools",
+      "description": "骨科导航专业工具：HKA角计算、力线交点计算、骨折分型查询、NDI相机配置、HTO手术概述、联网搜索",
+      "command": "python3 -m src.mcp_server",
+      "enabled": true
+    }
+  ],
+  "settings": {
+    "auto_connect": true,
+    "verbose": true,
+    "timeout_seconds": 30
+  }
+}
